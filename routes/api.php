@@ -1,19 +1,12 @@
 <?php
 
-use Illuminate\Http\Request;
+declare(strict_types=1);
+
+use App\Http\Controllers\AmazonCallbackController;
+use App\Http\Controllers\AuthInitController;
+use App\Http\Controllers\SessionController;
 use Illuminate\Support\Facades\Route;
 
-/*
-|--------------------------------------------------------------------------
-| API Routes
-|--------------------------------------------------------------------------
-|
-| Here is where you can register API routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "api" middleware group. Make something great!
-|
-*/
-
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
-});
+Route::post('/v1/auth/init', [AuthInitController::class, 'init'])->name('auth.init');
+Route::get('/callback/amazon', [AmazonCallbackController::class, 'handle'])->name('amazon.callback');
+Route::get('/v1/auth/session/{id}', [SessionController::class, 'show'])->name('auth.session.show');
