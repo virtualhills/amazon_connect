@@ -1,0 +1,16 @@
+/node_modules
+/vendor
+/.idea
+/.vscode
+/.env
+/.env.*
+/storage/*.key
+/public/storage
+/storage/logs/*.log
+/storage/framework/cache/*
+/storage/framework/sessions/*
+/storage/framework/views/*
+/composer.lock
+npm-debug.log
+yarn-error.log
+.DS_Store
