@@ -1,66 +1,103 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Auth Broker for Amazon SP-API OAuth
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Laravel 10 service that centralizes Login With Amazon (LWA) authorization for multiple ERP tenants. The broker validates ERP signed requests, redirects sellers through Amazon LWA, stores encrypted refresh tokens, and delivers authorization results via secure webhooks or a pollable session API.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Multi-tenant HMAC-authenticated `/v1/auth/init` endpoint with nonce and timestamp enforcement.
+- PKCE-secured Amazon Login With Amazon authorization with Redis-backed state store.
+- libsodium sealed refresh token storage in MySQL with per-app credentials.
+- Seller metadata tracking and webhook delivery via queued jobs with exponential backoff.
+- Pollable `/v1/auth/session/{id}` endpoint exposing safe authorization status fields only.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Prerequisites
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.1+
+- MySQL 8+
+- Redis 6+
+- Apache (or another web server) with TLS (e.g. Certbot for certificates)
+- Composer
+- Node.js 18+ (for Laravel mix/Vite tooling if needed)
 
-## Learning Laravel
+## Installation
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Clone the repository onto your Ubuntu server.
+2. Copy the environment file and update the values:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+   ```bash
+   cp .env.example .env
+   php artisan key:generate
+   ```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+3. Edit `.env` and provide:
+   - Database credentials for the `auth_broker` schema.
+   - Redis connection details.
+   - Amazon LWA client ID/secret, auth/token URLs, and scope.
+   - `BROKER_MASTER_KEY_BASE64`: base64-encoded 32-byte master key for refresh token encryption.
+   - HMAC header names and allowed return URL regex.
 
-## Laravel Sponsors
+4. Install dependencies and run migrations:
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+   ```bash
+   composer install --no-dev --optimize-autoloader
+   php artisan migrate
+   ```
 
-### Premium Partners
+5. Configure the queue worker (e.g. Supervisor or `php artisan queue:work`) so webhook jobs are processed.
+6. Point your HTTPS virtual host (e.g. Apache + Certbot) at the Laravel `public/` directory.
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+## Authorization Flow
 
-## Contributing
+1. **ERP Initialization** – POST `/v1/auth/init` with JSON body containing `tenant_id`, `app_id`, and `return_url`. Sign the request using the canonical HMAC string `METHOD\nPATH\nSHA256(body)\nTIMESTAMP` and supply the signature plus timestamp and nonce headers.
+2. **Redirect** – The broker responds with the Amazon authorization URL and a session ID. Redirect the seller to the provided URL.
+3. **Amazon Callback** – Upon return to `/callback/amazon`, the broker exchanges the authorization code for a refresh token, encrypts it, stores seller metadata, queues webhook delivery, and renders a success page.
+4. **Webhook / Polling** – The queued `DeliverAuthResultJob` sends a signed webhook to the ERP. Alternatively, the ERP can poll `/v1/auth/session/{id}` to check status.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Table Overview
 
-## Code of Conduct
+| Table | Purpose |
+| --- | --- |
+| `tenants` | Tenant registry (name, active flag). |
+| `apps` | ERP applications per tenant with webhook and HMAC secrets. |
+| `sellers` | Seller metadata (SPID + marketplace list). |
+| `lwa_credentials` | Encrypted refresh tokens per tenant/app. |
+| `auth_sessions` | PKCE session records, return URL, and status lifecycle. |
+| `auth_events` | Audit log of key state changes. |
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## HMAC Signing
 
-## Security Vulnerabilities
+Signature format for broker endpoints:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```
+signature = HMAC_SHA256(secret, METHOD + "\n" + PATH + "\n" + SHA256(body) + "\n" + timestamp)
+```
+
+Headers used (configurable via `config/broker.php`):
+
+- `X-Broker-Signature`
+- `X-Broker-Timestamp` (UNIX epoch seconds)
+- `X-Broker-Nonce`
+
+Requests older than five minutes or nonce replays are rejected.
+
+## Running Tests
+
+```bash
+php artisan test
+```
+
+Feature tests cover the full init → callback flow with mocked Amazon responses. Unit tests validate HMAC signing, PKCE generation, and refresh token encryption.
+
+## Queue & Webhooks
+
+Webhook delivery is handled by `DeliverAuthResultJob`, which signs payloads with the application's webhook secret and retries using the backoff schedule defined in `config/broker.php`. Configure a queue worker to avoid delivery delays.
+
+## Security Notes
+
+- Never log refresh tokens or secrets. Audit data is stored in `auth_events`.
+- Use HTTPS everywhere and enforce strict CORS to trusted ERP domains.
+- Rotate `BROKER_MASTER_KEY_BASE64` carefully; re-encrypt stored tokens if the key changes.
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+This project is released under the MIT License.
